@@ -5,8 +5,9 @@
 //   - Node 22.18+ / 24: `node main.ts` runs the headless deterministic demo
 //     (the grader path). It plays a scripted run, writes a deterministic
 //     action log + result to MAKEFUN_OUTPUT_DIR (default ./out), exits 0.
-//   - Browser: index.html loads it as a module script; it boots the game
-//     (sim + render + input + HUD) through src/browser.js.
+//   - Browser: index.html loads the compiled ./main.js (built from this
+//     file with `npm run build`). GitHub Pages serves .ts as video/mp2t,
+//     so the .ts itself cannot be loaded as a module script there.
 //
 // The match is driven ONLY through the run-level sim API
 // (createRun / startPossession / stepRun / advanceRun / runSnapshot /

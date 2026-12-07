@@ -15,8 +15,14 @@ ball — shoot across it, or drag it out of position with a switch of play.
 ## Play
 
 Open `index.html` in a desktop browser (or serve the folder:
-`npm run serve`, then http://localhost:8080). No network, no build step,
-no dependencies — all assets are code-native.
+`npm run serve`, then http://localhost:8080). No network, no
+dependencies — all assets are code-native. The browser loads the
+compiled `main.js`; rebuild it after editing `main.ts` with
+`npm run build` (tsc emits the file; its type errors about the
+untyped `.js` imports and missing `@types/node` are expected noise —
+the build succeeds iff `main.js` is emitted).
+
+Playable online: https://claracare101-prog.github.io/third-man-soccer/
 
 | Action | Pointer / touch | Keyboard |
 |---|---|---|
@@ -36,11 +42,15 @@ attack. 0–1 goals = loss, 2 = win, 3 = perfect run.
 
 ## Files
 
-- `main.ts` — entry point. In the browser it boots the game; under Node
-  (`node main.ts`) it runs a deterministic headless demo and writes
-  `action-log.json` + `game-result.json` to `MAKEFUN_OUTPUT_DIR`
-  (default `./out`). Written with no TypeScript-only syntax so the same
-  file loads directly as a browser module.
+- `main.ts` — entry point, source of truth. Under Node (`node main.ts`)
+  it runs a deterministic headless demo and writes `action-log.json` +
+  `game-result.json` to `MAKEFUN_OUTPUT_DIR` (default `./out`).
+  Written with no TypeScript-only syntax so the same file compiles
+  1:1 to a browser module.
+- `main.js` — compiled from `main.ts` with `npm run build`. This is
+  what `index.html` loads (GitHub Pages serves `.ts` as `video/mp2t`,
+  so the `.ts` cannot be a module script there). Never edit by hand;
+  rebuild after changing `main.ts`.
 - `src/sim.js` — pure simulation (possession + run API, fixed 1/60 s
   step, seeded). No DOM, no network.
 - `src/render.js` — canvas 2D rendering: pitch, players, ball, goal,
