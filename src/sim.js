@@ -1,9 +1,10 @@
 // THIRD MAN — pure simulation module (no DOM, no network, no randomness
-// without a seed). Written fresh in this session from the prose spec in the
-// build brief (P1.0 frozen tuning). Fixed step 1/60 s.
+// without a seed). Written fresh from the prose spec: P1.0 frozen tuning
+// plus amendment P1.1 (evidence/AMENDMENT-P1.1.md). Fixed step 1/60 s.
 //
 // Field: x in [0,60], y in [0,48], attack toward y = 0, goal mouth x in
 // [23,37]. Players A/B/C attackers, D/E defenders, K keeper.
+// A possession lasts 25 s; a run is 3 possessions, 2 goals to win.
 
 export const TUNING = Object.freeze({
   fieldW: 60,
@@ -43,6 +44,10 @@ export const TUNING = Object.freeze({
   kClampMax: 36,
   kDelay: 0.15,
   keeperDeflectSpeed: 24,
+  // P1.1: tackle on a moving carrier (see AMENDMENT-P1.1.md Change 2).
+  tackleRadius: 2.2,
+  tackleTime: 0.2,
+  tackleMinCarrierSpeed: 3.0,
   dt: 1 / 60,
 });
 
@@ -123,7 +128,8 @@ function steer(p, tx, ty, maxSpeed, accel, dt) {
 }
 
 // Move a player toward a point with given max speed / accel. Returns true
-// when within arriveR of the point.
+// when within arriveR of the point. Note: no braking — a player arrives at
+// speed and may overshoot (see the keeper, which brakes, in updateKeeperK).
 function moveToward(p, tx, ty, maxSpeed, accel, dt, arriveR) {
   const dx = tx - p.x;
   const dy = ty - p.y;
@@ -153,7 +159,7 @@ export function createPossession(setupIndex, seed) {
     players: {},
     ball: { x: 0, y: 0, vx: 0, vy: 0, owner: setup.owner },
     mark: setup.mark,
-    markSince: 0.4, // initial mark already held 0.40 s (P1 fixture note)
+    markSince: 0.4, // initial mark already held 0.40 s
     markCandidate: null,
     markCandidateTime: 0,
     evalTimer: 0,
@@ -162,10 +168,11 @@ export function createPossession(setupIndex, seed) {
     dReactTime: 0,
     dAnchor: { x: setup.pos.D.x, y: setup.pos.D.y },
     oppTime: 0,
-    activeRun: null, // { runner, tx, ty }
+    activeRun: null, // { runner, tx, ty } — only one run active at a time
     carryTarget: null, // { x, y }
     kickGrace: null, // { player, untilTick }
     deflectUntil: {}, // playerId -> tick until which it cannot touch the ball
+    tackleTime: { D: 0, E: 0, K: 0 }, // P1.1: sustained close-down seconds
     ballHistory: [], // {x,y} per tick, oldest first (for keeper 0.15 s delay)
     events: [],
     frames: [], // per-tick compact snapshots for replay
@@ -220,6 +227,7 @@ export function placePossession(pos, spec) {
   pos.carryTarget = null;
   pos.kickGrace = null;
   pos.deflectUntil = {};
+  pos.tackleTime = { D: 0, E: 0, K: 0 };
   pos.ballHistory = [];
   pos.tick = 0;
   pos.time = 0;
@@ -397,7 +405,20 @@ function updateKeeperK(pos, dt) {
   const K = pos.players.K;
   const seen = delayedBall(pos);
   const tx = clamp(seen.x, TUNING.kClampMin, TUNING.kClampMax);
-  moveToward(K, tx, TUNING.kLineY, TUNING.gkMax, TUNING.gkAccel, dt, 0.02);
+  // P1.1 (Change 3): time-optimal braking. The keeper holds full speed
+  // until the stopping distance (v^2 / 2a), then decelerates at max accel
+  // so it arrives ON its target instead of overshooting it at full speed
+  // (without this it drifts ~1.2 units past the clamp and out of the
+  // shot's path — the T3-late mechanism).
+  const dx = tx - K.x;
+  const dy = TUNING.kLineY - K.y;
+  const d = Math.hypot(dx, dy);
+  if (d <= 0.02) {
+    steer(K, 0, 0, TUNING.gkMax, TUNING.gkAccel, dt);
+  } else {
+    const spd = Math.min(TUNING.gkMax, Math.sqrt(2 * TUNING.gkAccel * d));
+    steer(K, (dx / d) * spd, (dy / d) * spd, TUNING.gkMax, TUNING.gkAccel, dt);
+  }
   // Keeper never leaves the working line.
   K.y = TUNING.kLineY;
   K.vy = 0;
@@ -555,7 +576,15 @@ function endPossession(pos, phase, reason, data) {
 }
 
 // Keep attackers from passing through defenders / keeper (and vice versa).
+// P1.1 (Change 1): the keeper holds the line — it is never displaced by an
+// attacker; the attacker is pushed the full overlap instead.
+// P1.1 (Change 8): the ball carrier holds their ground — a pressing defender
+// cannot herd a set carrier across the pitch (grader evidence: on setup 1
+// D shoved B from (12,24) to (2.68,22.66) and glued to the ball, so every
+// pass was intercepted at the carrier's feet). Priority: keeper first, then
+// the ball owner, then a split push.
 function separatePlayers(pos) {
+  const owner = pos.ball.owner;
   for (const a of ATTACKERS) {
     for (const b of ['D', 'E', 'K']) {
       const pa = pos.players[a];
@@ -565,12 +594,23 @@ function separatePlayers(pos) {
       const d = Math.hypot(dx, dy);
       const min = 2 * TUNING.playerR;
       if (d < min && d > 1e-9) {
-        const push = (min - d) / 2;
         const ux = dx / d; const uy = dy / d;
-        pa.x += ux * push; pa.y += uy * push;
-        pb.x -= ux * push; pb.y -= uy * push;
+        if (b === 'K') {
+          pa.x += ux * (min - d); pa.y += uy * (min - d);
+        } else if (a === owner) {
+          pb.x -= ux * (min - d); pb.y -= uy * (min - d);
+        } else if (b === owner) {
+          pa.x += ux * (min - d); pa.y += uy * (min - d);
+        } else {
+          const push = (min - d) / 2;
+          pa.x += ux * push; pa.y += uy * push;
+          pb.x -= ux * push; pb.y -= uy * push;
+        }
       } else if (d <= 1e-9) {
-        pa.x += min / 2; pb.x -= min / 2;
+        if (b === 'K') { pa.x += min; }
+        else if (a === owner) { pb.x -= min; }
+        else if (b === owner) { pa.x += min; }
+        else { pa.x += min / 2; pb.x -= min / 2; }
       }
     }
   }
@@ -579,6 +619,44 @@ function separatePlayers(pos) {
     const p = pos.players[id];
     p.x = clamp(p.x, 0, TUNING.fieldW);
     p.y = clamp(p.y, 0, TUNING.fieldH);
+  }
+}
+
+// P1.1 (Change 2): tackle on a moving carrier. A defender in sustained
+// close-down (within tackleRadius, continuously for tackleTime) of a ball
+// carrier that is actively dribbling (speed > tackleMinCarrierSpeed) wins
+// the ball. A set carrier shielding the ball cannot be tackled. Runs after
+// separation (distances are resolved) and before the ball step. No tackle
+// while the ball is loose, and no tackle on the kick tick (the kick already
+// released the ball above, so the owner is NONE by then).
+function applyTackle(pos, dt) {
+  if (pos.phase !== 'LIVE') return;
+  if (pos.ball.owner === 'NONE' || teamOf(pos.ball.owner) !== 'atk') {
+    pos.tackleTime = { D: 0, E: 0, K: 0 };
+    return;
+  }
+  const carrier = pos.players[pos.ball.owner];
+  const carrierSpeed = Math.hypot(carrier.vx, carrier.vy);
+  let tackler = null;
+  for (const d of ['D', 'E', 'K']) {
+    const dp = pos.players[d];
+    const dd = Math.hypot(dp.x - carrier.x, dp.y - carrier.y);
+    if (dd <= TUNING.tackleRadius && carrierSpeed > TUNING.tackleMinCarrierSpeed) {
+      pos.tackleTime[d] += dt;
+      if (pos.tackleTime[d] >= TUNING.tackleTime - 1e-9) { tackler = d; break; }
+    } else {
+      pos.tackleTime[d] = 0;
+    }
+  }
+  if (tackler) {
+    pos.ball.owner = tackler;
+    pos.ball.x = pos.players[tackler].x;
+    pos.ball.y = pos.players[tackler].y;
+    pos.ball.vx = 0;
+    pos.ball.vy = 0;
+    pos.tackleTime = { D: 0, E: 0, K: 0 };
+    pos.carryTarget = null;
+    pushEvent(pos, 'tackle', { by: tackler });
   }
 }
 
@@ -660,7 +738,7 @@ export function stepPossession(pos, dt, cmd) {
       }
     }
   }
-  // Other attackers stand (no autonomous strategic runs in v1).
+  // Other attackers stand (no autonomous strategic runs).
   for (const id of ATTACKERS) {
     if (id === owner) continue;
     if (pos.activeRun && pos.activeRun.runner === id) continue;
@@ -679,6 +757,9 @@ export function stepPossession(pos, dt, cmd) {
     p.y += p.vy * dt;
   }
   separatePlayers(pos);
+
+  // P1.1 tackle (after separation, before the ball step).
+  applyTackle(pos, dt);
 
   // Ball: stick to owner or fly with swept collision.
   resolveBallStep(pos, dt);

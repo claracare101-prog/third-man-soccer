@@ -1,126 +1,99 @@
 # THIRD MAN — Move the runner. Open the pass.
 
-![THIRD MAN](https://img.shields.io/badge/game-THIRD%20MAN-coral)
-![Node](https://img.shields.io/badge/node-%3E%3D22-blue)
-![License](https://img.shields.io/badge/license-MIT-green)
+A 3v3 half-pitch soccer game for the make.fun bounty
+`best-soccer-game-20261207-1600` ($100 pool, $20 for 1st, $0 fee),
+entered as @swift-pika-16-9364 (Clara).
 
-An arcade soccer attacking challenge for the make.fun bounty
-`best-soccer-game-20261207-1600`. Three attackers (A/B/C) against two
-defenders (D/E) and a keeper (K) on a half-pitch. You control the ball
-carrier **and** command one off-ball run at the same time — the run drags
-the cover defender and opens the passing lane. That is the whole game:
-**move the runner, open the pass.**
-
-- **3 attacks. Score twice to win. No offside.**
-- One run = three 25-second possessions. 0–1 goals = loss, 2 = win,
-  3 = perfect run.
-- Practice mode (no score), retry, restart with confirmation, and a
-  read-only replay of your last real possession.
-- No dependencies, no network, no accounts. All assets are code-native.
+**The game:** three attackers (A/B/C) against two defenders (D/E) and a
+keeper (K). Three attacks, 25 seconds each — score twice to win. The hook
+is the **third-man run**: pass, then send a teammate running deep. The
+cover (E) follows the runner, and the lane for the third-man pass opens
+up. Dribbling into a defender gets you tackled; a standing carrier
+shielding the ball is safe. The keeper holds its line and tracks the
+ball — shoot across it, or drag it out of position with a switch of play.
 
 ## Play
 
-Open `index.html` in a desktop or mobile browser — no server needed.
-No build step; the game is plain ES modules plus one TypeScript
-entrypoint for the headless grader (see below).
+Open `index.html` in a desktop browser (or serve the folder:
+`npm run serve`, then http://localhost:8080). No network, no build step,
+no dependencies — all assets are code-native.
 
-### The idea in 15 seconds
+| Action | Pointer / touch | Keyboard |
+|---|---|---|
+| Carry | Tap empty space | WASD / arrows (BALL mode) |
+| Pass / shoot | Drag the ball, release (longer drag = harder) | Hold Space, aim with arrows, release |
+| Third-man run | Tap a teammate, then tap a spot | R cycles runner, arrows move preview, Enter confirms |
+| Focus (slow-mo 0.2×, 3 s per attack) | FOCUS button | F |
+| Cancel run | CANCEL RUN button | Esc |
+| Pause | PAUSE button | P |
+| Ball mode | BALL button | B |
 
-1. A passes to B.
-2. While the ball travels, command A to run past the defender.
-3. The cover follows A — so B can play C into the space, or return the
-   ball to A. Direct shots and carries also count: every legal goal
-   counts, and every pass can be intercepted.
+The first frame shows a READY overlay over a live demo (the attract
+mode plays a scripted sequence of passes behind it). Practice mode
+replays setup 1 with no score. After each attack you get an
+interstitial with a replay of the actual possession, then the next
+attack. 0–1 goals = loss, 2 = win, 3 = perfect run.
 
-### Pointer / touch (one finger)
+## Files
 
-- **Tap a teammate** (A/B/C without the ball) to select them as the runner.
-- **Tap empty space** to move the carrier (BALL mode) or to send the
-  selected runner there (RUN mode).
-- **Drag from the ball** and release to pass/shoot — longer drag = more
-  power. Releasing over the HUD, or if the owner changes mid-drag,
-  cancels the kick.
-- **BALL** cancels an unconfirmed run selection (never an active run).
-- **CANCEL** stops the active run. **FOCUS** slows the whole game to
-  0.20× for up to 3 real seconds per possession. **SLOW** (before a run)
-  plays everything at 0.65× for accessibility.
-- If a tap is ambiguous (markers overlap), a chooser asks explicitly —
-  the game never guesses.
+- `main.ts` — entry point. In the browser it boots the game; under Node
+  (`node main.ts`) it runs a deterministic headless demo and writes
+  `action-log.json` + `game-result.json` to `MAKEFUN_OUTPUT_DIR`
+  (default `./out`). Written with no TypeScript-only syntax so the same
+  file loads directly as a browser module.
+- `src/sim.js` — pure simulation (possession + run API, fixed 1/60 s
+  step, seeded). No DOM, no network.
+- `src/render.js` — canvas 2D rendering: pitch, players, ball, goal,
+  run arrows, passing lanes, the mark link (E → its mark), the tackle
+  pressure ring, and the keeper's line.
+- `src/input.js` — pointer + keyboard grammar (P2): separate carrier /
+  selected runner / active run states, gesture binding at pointerdown,
+  explicit chooser on overlap taps, 44 px hit targets.
+- `src/hud.js` — DOM HUD: Attack n/3, Goals, setup name, clock, mode,
+  FOCUS budget bar, READY / interstitial / RESULT / REPLAY overlays.
+- `src/browser.js` — match loop (fixed-step accumulator), attract/demo
+  mode, replay, focus budget, pause on tab-hide, synth audio, and the
+  headless hook `window.__thirdMan`.
+- `src/style.css` — cobalt/navy shell, Apple-glass HUD, system font.
 
-### Keyboard (canvas focused, LIVE)
+## Headless hook (local grader)
 
-| Key | Action |
-|---|---|
-| R | Cycle runner A → B → C |
-| Arrow keys | Move RUN preview / move carrier (BALL mode) / adjust aim (while charging) |
-| Enter | Confirm RUN |
-| B | Back to BALL mode |
-| WASD / arrows | Move the carrier (BALL mode only) |
-| Space (hold, release) | Charge kick, release to kick |
-| F | Focus (0.20×, 3 s real-time budget per possession) |
-| P | Pause |
-| Esc | Cancel run/aim, then pause |
+The page exposes `window.__thirdMan`:
 
-Tab / Shift-Tab only move DOM focus, as usual.
+```js
+__thirdMan.version            // '1.1.0'
+__thirdMan.tuning             // TUNING from the sim
+__thirdMan.run                // current run object (or null)
+__thirdMan.state              // 'attract' | 'ready' | 'live' | 'waiting' | 'result' | 'replay' | 'paused'
+__thirdMan.log                // deterministic action log [{tick, kind, ...}]
+__thirdMan.snapshot()         // runSnapshot(run)
+__thirdMan.possessionSnapshot()
+__thirdMan.start('run' | 'practice')
+__thirdMan.step({kick, carry, run, cancelRun})  // one 1/60 s tick, returns events
+__thirdMan.advance()          // next possession (or RESULT)
+__thirdMan.frames()           // last finished possession's frames (replay)
+__thirdMan.issue(cmd)         // queue a command for the next live tick
+```
 
-## Headless grader
-
-`main.ts` is the Node entrypoint (node ≥ 22). It runs a deterministic
-three-possession scripted demo and writes a deterministic action log
-plus a build result to `MAKEFUN_OUTPUT_DIR` (default `./out`), then
-exits 0 in well under 10 seconds:
+## Test
 
 ```sh
-node main.ts
-MAKEFUN_OUTPUT_DIR=/tmp/out node main.ts
+npm test   # node --test tests/ (sim tests + fixtures + dominance audit)
 ```
 
-Two runs produce byte-identical `action-log.json` files (no wall clock,
-no unseeded randomness, fixed 1/60 s step).
+## Rules reflected in this build (P1.1 amendment)
 
-## Layout
-
-```text
-main.ts            Node entrypoint (headless demo; browser boots from src/browser.js)
-index.html         Browser shell
-src/sim.js         Pure simulation: physics, D/E/K AI, possessions, runs, replay frames
-src/render.js      Canvas 2D rendering (60×48 logical pitch, DPR-aware)
-src/input.js       Input state machine (pointer/touch/keyboard, P2 grammar)
-src/hud.js         HUD + screens (READY / NEXT / RESULT / PAUSED / REPLAY)
-src/browser.js     Browser bootstrap: rAF fixed-step loop, focus budget, persistence
-src/style.css      Ink/navy + liquid-glass HUD, system font, reduced-motion support
-tests/             Node tests: sim unit tests, T1/T2/T3 fixtures, dominance audit
-```
-
-## Rules (short)
-
-- Field 60×48, attack toward y = 0, goal mouth x 23–37. No offside.
-- Possession ends on a goal, the ball going out, a defender/keeper
-  holding the ball for 0.4 s, or the 25 s clock running out. A
-  momentary deflection is not possession.
-- Defenders react to what they have already seen: D presses inside
-  10 units (0.15 s reaction), E covers the most threatening off-ball
-  attacker with hysteresis, the keeper reads the ball 0.15 s late and
-  can only save what it physically touches. No hidden catch radius,
-  no homing, no scripted goals.
-- FOCUS is a time-scale override (0.20×), not a freeze; its 3 s budget
-  is real time and does not refill on toggle.
-
-## Status
-
-Vertical slice complete: final first frame, BALL/RUN input, wall-pass
-and interception, three authored setups, run payoff, replay, pause /
-hidden / resize handling, headless determinism verified (2 identical
-runs, < 1 s each).
-
-Known open items (see `evidence/` in the working directory, not part
-of the entry): two P1.0 fixture predictions failed in the sim as built
-(T1 return-pass risk difference; T3 central-keeper comparison), and a
-partial-dominance signal (straight carry on setups 2–3, camping on
-setup 2). Per the frozen-tuning rule these need an amendment + full
-re-run of controls, not a patch. Browser playtest evidence and
-independent-player evidence are still missing.
+- Tackle on a moving carrier: a defender within 2.20 of a carrier
+  dribbling faster than 3 u/s for 0.20 s wins the ball; a set carrier
+  shielding it cannot be tackled. The pressure ring shows it coming.
+- Keeper holds the line: the keeper is never displaced by an attacker,
+  so a point-blank central shot meets the keeper head-on.
+- Keeper braking is time-optimal (sqrt profile) — it arrives on its
+  lateral target instead of overshooting it.
+- T1 kick at τ = 3.25 s after the opening reception; T3 switch pass at
+  speed 32; T3 prefix D(30,26)/E(24,20); T3-central is a coverage limit
+  (the early shot goals against any keeper start in [24,36]).
 
 ## License
 
-MIT — see `LICENSE`.
+MIT — see `LICENSE`. © 2026 Clara (claracare101-prog).

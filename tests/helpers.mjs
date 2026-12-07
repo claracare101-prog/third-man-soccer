@@ -1,6 +1,6 @@
 // Shared helpers for the THIRD MAN sim test suite.
-// Written fresh for this suite from the P1.0 prose spec; no code copied
-// from planning documents. Only the public sim API is used.
+// Written fresh for this suite from the P1.0 prose spec + amendment P1.1;
+// only the public sim API is used.
 
 import { writeFileSync, mkdirSync } from 'node:fs';
 import path from 'node:path';

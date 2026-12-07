@@ -1,141 +1,24 @@
 <!doctype html>
-<html lang="id">
+<html lang="en">
 <head>
-<meta charset="utf-8" />
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-<meta name="theme-color" content="#0b1020" />
-<title>THIRD MAN — Move the runner. Open the pass.</title>
-<link rel="stylesheet" href="src/style.css" />
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="description" content="THIRD MAN — a 3v3 half-pitch soccer game about the third-man run. Move the runner. Open the pass.">
+  <title>THIRD MAN — Move the runner. Open the pass.</title>
+  <link rel="stylesheet" href="./src/style.css">
 </head>
 <body>
-<div id="app">
-  <header id="topbar" class="glass-bar">
-    <div class="tb-group">
-      <span class="tb-label" id="attack-label">Attack 1/3</span>
-      <span class="tb-sep" aria-hidden="true">·</span>
-      <span class="tb-label" id="setup-label">Give and Go</span>
+  <main class="game-shell">
+    <div class="pitch-wrap">
+      <canvas id="game" tabindex="0" aria-label="THIRD MAN soccer pitch. Drag the ball to pass or shoot. Tap a teammate, then tap a spot, to send them on a run."></canvas>
+      <div id="hud" class="hud-root"></div>
     </div>
-    <div class="tb-group tb-right">
-      <span class="tb-stat"><span class="tb-key">Goals</span> <strong id="goals-value">0</strong></span>
-      <span class="tb-stat"><span class="tb-key">Time</span> <strong id="timer-value">25.0s</strong></span>
-      <span class="tb-focus" id="focus-chip" title="Focus budget — press F for slow motion">FOCUS <strong id="focus-value">3.0s</strong></span>
-      <button id="btn-mute" class="icon-btn" type="button" aria-label="Toggle sound" aria-pressed="false">♪</button>
-    </div>
-    <div class="focus-bar" aria-hidden="true"><span id="focus-fill"></span></div>
-  </header>
-
-  <main id="stage">
-    <canvas id="game" tabindex="0" role="application" aria-label="THIRD MAN pitch. Click the pitch to play; open How to play for the controls."></canvas>
-    <noscript><p class="noscript">THIRD MAN needs JavaScript to run.</p></noscript>
-
-    <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
-
-    <div id="chooser" class="chooser glass" hidden>
-      <p class="chooser-title">Tap to choose</p>
-      <div class="chooser-row" id="chooser-row"></div>
-      <button id="chooser-cancel" class="chooser-cancel" type="button">Cancel</button>
-    </div>
-
-    <section id="screen-ready" class="overlay" hidden>
-      <div class="card glass-strong">
-        <h1>THIRD MAN</h1>
-        <p class="subtitle">Move the runner. Open the pass.</p>
-        <p class="rules">3 attacks. Score twice to win. No offside.</p>
-        <p class="best-line" id="best-line">Best: —</p>
-        <div class="btn-col">
-          <button id="btn-start" class="btn primary" type="button">Start run</button>
-          <button id="btn-practice" class="btn" type="button">Practice — one attack</button>
-          <button id="btn-slow" class="btn toggle" type="button" aria-pressed="false">Slow 0.65×: off</button>
-          <button id="btn-help" class="btn ghost" type="button">How to play</button>
-        </div>
-        <button id="btn-reset-best" class="link-btn" type="button">Reset best score</button>
-      </div>
-    </section>
-
-    <section id="screen-next" class="overlay" hidden>
-      <div class="card glass-strong">
-        <h2 id="next-title">GOAL!</h2>
-        <p id="next-sub" class="subtitle">Attack 1 · Give and Go</p>
-        <p class="score-line" id="next-score">Goals 1 · 2 attacks left</p>
-        <div class="btn-col">
-          <button id="btn-next" class="btn primary" type="button">Next attack</button>
-          <button id="btn-next-replay" class="btn" type="button">Replay this attack</button>
-        </div>
-      </div>
-    </section>
-
-    <section id="screen-result" class="overlay" hidden>
-      <div class="card glass-strong">
-        <h2 id="result-title">YOU WIN</h2>
-        <p id="result-sub" class="subtitle">2 goals from 3 attacks</p>
-        <ol id="result-list" class="result-list"></ol>
-        <div class="btn-col">
-          <button id="btn-retry" class="btn primary" type="button">Retry run</button>
-          <button id="btn-result-replay" class="btn" type="button">Replay last attack</button>
-          <button id="btn-menu" class="btn ghost" type="button">Menu</button>
-        </div>
-      </div>
-    </section>
-
-    <section id="screen-paused" class="overlay" hidden>
-      <div class="card glass-strong">
-        <h2>Paused</h2>
-        <p class="subtitle" id="pause-reason">Take a breath.</p>
-        <div class="btn-col">
-          <button id="btn-resume" class="btn primary" type="button">Resume</button>
-          <button id="btn-restart" class="btn" type="button">Restart run</button>
-          <button id="btn-paused-help" class="btn ghost" type="button">How to play</button>
-          <button id="btn-quit" class="btn ghost" type="button">Quit to menu</button>
-        </div>
-      </div>
-    </section>
-
-    <section id="screen-help" class="overlay" hidden>
-      <div class="card glass-strong help-card">
-        <h2>How to play</h2>
-        <p class="subtitle">3 attackers (A, B, C) vs 2 defenders + keeper. Attack the goal at the top.</p>
-        <ul class="help-list">
-          <li><strong>Drag from the ball</strong> to shoot — longer drag, harder shot.</li>
-          <li><strong>Tap empty space</strong> to move the ball carrier there.</li>
-          <li><strong>Tap a teammate</strong> (or press R) to pick a runner, then tap a spot — or arrows + Enter — to send the run.</li>
-          <li><strong>B</strong> back to BALL. <strong>CANCEL</strong> stops the active run.</li>
-          <li><strong>Hold Space</strong> to charge a shot, arrows aim, release to shoot.</li>
-          <li><strong>F</strong> focus: slow motion, 3 seconds of real time per attack.</li>
-          <li><strong>P</strong> pause. <strong>Esc</strong> cancel, then pause.</li>
-        </ul>
-        <p class="rules">3 attacks × 25s. Score twice to win — 3 is perfect. No offside.</p>
-        <div class="btn-col">
-          <button id="btn-help-close" class="btn primary" type="button">Close</button>
-        </div>
-      </div>
-    </section>
-
-    <div id="replay-bar" class="replay-bar glass" hidden>
-      <span class="replay-label" id="replay-label">REPLAY</span>
-      <button id="btn-replay-play" class="icon-btn" type="button" aria-label="Play or pause replay">II</button>
-      <input id="replay-scrub" type="range" min="0" max="100" value="0" step="1" aria-label="Scrub replay" />
-      <button id="btn-replay-exit" class="btn small" type="button">Exit replay</button>
-    </div>
+    <p class="game-foot">
+      THIRD MAN · 3 attacks, score twice to win, no offside ·
+      Drag ball to pass/shoot · Tap teammate + tap spot to run ·
+      R runner · B ball · Space hold to shoot · F focus · P pause
+    </p>
   </main>
-
-  <footer id="controls" class="glass-bar">
-    <div class="ctl-row">
-      <div class="ctl-group" role="group" aria-label="Ball or run">
-        <button id="btn-ball" class="ctl-btn" type="button" aria-pressed="true">BALL</button>
-        <span class="ctl-sep" aria-hidden="true"></span>
-        <button id="btn-run-a" class="ctl-btn runner" type="button" data-runner="A" aria-pressed="false">RUN A</button>
-        <button id="btn-run-b" class="ctl-btn runner" type="button" data-runner="B" aria-pressed="false">RUN B</button>
-        <button id="btn-run-c" class="ctl-btn runner" type="button" data-runner="C" aria-pressed="false">RUN C</button>
-      </div>
-      <div class="ctl-group">
-        <button id="btn-cancel" class="ctl-btn" type="button">CANCEL</button>
-        <button id="btn-focus" class="ctl-btn" type="button" aria-pressed="false">FOCUS</button>
-        <button id="btn-pause" class="ctl-btn" type="button" aria-label="Pause game">II</button>
-      </div>
-    </div>
-    <p class="ctl-hint" id="mode-hint">BALL — drag from the ball to shoot, tap space to move the carrier.</p>
-  </footer>
-</div>
-<script type="module" src="src/browser.js"></script>
+  <script type="module" src="./main.ts"></script>
 </body>
 </html>

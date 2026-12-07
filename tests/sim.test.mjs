@@ -1,11 +1,12 @@
 // THIRD MAN — sim unit tests, chosen against risks, not by enumerating
-// constants. Written fresh from the P1.0 prose spec.
+// constants. Written fresh from the P1.0 prose spec + amendment P1.1.
 // Risks covered: one ball / one owner; swept collision (fast ball must not
 // tunnel through a player or a post); goal-plane geometry (a goal only when
 // the whole ball crosses between the posts); opponent 0.4 s control vs a
 // momentary deflection; no double score; 25 s clock; reset/replay
 // non-mutation; seed determinism; kick speed clamp; run rejected while
-// carrying.
+// carrying; P1.1 tackle (moving carrier only, never a set carrier, never
+// on the kick tick).
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -324,4 +325,91 @@ test('run rejected when the runner currently carries the ball', () => {
   const events2 = stepPossession(pos, DT, { run: { runner: 'B', x: 12, y: 10 } });
   assert.ok(events2.some((e) => e.type === 'run-start' && e.runner === 'B'));
   assert.ok(pos.activeRun && pos.activeRun.runner === 'B');
+});
+
+// ---- P1.1 tackle ----
+// A defender in sustained close-down of a MOVING carrier wins the ball;
+// a set carrier shielding the ball is never tackled; a kick on the same
+// tick escapes. D starts 3 units behind the carrier and chases it.
+
+test('P1.1 tackle: a moving carrier is tackled after 0.20 s of close-down', () => {
+  const pos = createPossession(0, 0);
+  placePossession(pos, {
+    pos: {
+      A: { x: 30, y: 30 }, B: { x: 12, y: 24 }, C: { x: 48, y: 16 },
+      D: { x: 30, y: 33 }, E: { x: 5, y: 5 }, K: { x: 55, y: 1 },
+    },
+    owner: 'A',
+    mark: 'C',
+  });
+  // A carries straight down (toward y=0); D chases from 3 behind.
+  // D is faster (8) than the carry (7), so D closes and sustains contact.
+  let tackle = null;
+  for (let i = 0; i < 600 && pos.phase === 'LIVE' && !tackle; i++) {
+    const evs = stepPossession(pos, DT, { carry: { x: 30, y: 2 } });
+    tackle = evs.find((e) => e.type === 'tackle') || null;
+  }
+  assert.ok(tackle, 'D must tackle the moving carrier');
+  assert.equal(tackle.by, 'D');
+  assert.equal(pos.ball.owner, 'D', 'the ball must transfer to the tackler');
+  // The possession then ends by opponent control (0.40 s), not instantly.
+  assert.equal(pos.phase, 'LIVE', 'a tackle alone must not end the possession');
+});
+
+test('P1.1 tackle: a set carrier shielding the ball is never tackled', () => {
+  const pos = createPossession(0, 0);
+  placePossession(pos, {
+    pos: {
+      A: { x: 30, y: 30 }, B: { x: 12, y: 24 }, C: { x: 48, y: 16 },
+      D: { x: 30, y: 32.1 }, E: { x: 5, y: 5 }, K: { x: 55, y: 1 },
+    },
+    owner: 'A',
+    mark: 'C',
+  });
+  // A stands still (no carry target). D is 2.1 away — inside the tackle
+  // radius — and presses. No tackle may fire while A is stationary.
+  const events = drive(pos, () => ({}), 300);
+  assert.ok(!events.some((e) => e.type === 'tackle'), 'a stationary carrier must never be tackled');
+  assert.equal(pos.ball.owner, 'A', 'A must keep the ball');
+});
+
+test('P1.1 tackle: a kick on the same tick escapes the tackle', () => {
+  const pos = createPossession(0, 0);
+  placePossession(pos, {
+    pos: {
+      A: { x: 30, y: 30 }, B: { x: 12, y: 24 }, C: { x: 48, y: 16 },
+      D: { x: 30, y: 32.1 }, E: { x: 5, y: 5 }, K: { x: 55, y: 1 },
+    },
+    owner: 'A',
+    mark: 'C',
+  });
+  // Let D close and sustain contact for 0.15 s (9 ticks, under the 0.20 s
+  // window), then kick on the next tick: the kick must release the ball
+  // and no tackle may fire on that tick.
+  for (let i = 0; i < 9; i++) stepPossession(pos, DT, { carry: { x: 30, y: 2 } });
+  const evs = stepPossession(pos, DT, { kick: { x: 12, y: 24, speed: 32 } });
+  assert.ok(evs.some((e) => e.type === 'kick'), 'the kick must be issued');
+  assert.ok(!evs.some((e) => e.type === 'tackle'), 'no tackle may fire on the kick tick');
+  assert.equal(pos.ball.owner, 'NONE', 'the ball must be loose after the kick');
+});
+
+// ---- P1.1 Change 8: the ball carrier holds their ground ----
+// A pressing defender must not herd a set carrier across the pitch.
+// Grader evidence (pre-fix): on setup 1 D shoved B from (12,24) to
+// (2.68,22.66) and glued to the ball, so every pass was intercepted at the
+// carrier's feet and the headless demo scored 0/3.
+test('P1.1 carrier holds ground: a pressing defender cannot herd a set carrier', () => {
+  const pos = createPossession(1, 0);
+  // A passes to B at once; B then stands still while D presses from (22,24).
+  stepPossession(pos, DT, { kick: { x: 12, y: 24, speed: 32 } });
+  const events = drive(pos, () => ({}), 240);
+  assert.ok(events.some((e) => e.type === 'reception' && e.by === 'B'), 'B must receive');
+  const b = pos.players.B;
+  assert.ok(Math.abs(b.x - 12) < 0.01 && Math.abs(b.y - 24) < 0.01,
+    `B must hold (12,24); actual (${b.x.toFixed(2)},${b.y.toFixed(2)})`);
+  assert.equal(pos.ball.owner, 'B', 'B must keep the ball');
+  const d = pos.players.D;
+  const dd = Math.hypot(d.x - b.x, d.y - b.y);
+  assert.ok(dd <= 2.5, `D must have pressed tight to B; actual distance ${dd.toFixed(2)}`);
+  assert.ok(!events.some((e) => e.type === 'tackle'), 'a stationary carrier must never be tackled');
 });
